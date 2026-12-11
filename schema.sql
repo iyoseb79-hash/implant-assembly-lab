@@ -1,25 +1,35 @@
--- 배포 때 BAZE 가 이 파일을 D1 에 적용한다. 바꿀 때는 기존 표를 지우지 말고 더하기만 한다.
-CREATE TABLE IF NOT EXISTS rate_limit (
-  key TEXT PRIMARY KEY,
-  count INTEGER NOT NULL,
-  window_start INTEGER NOT NULL
+CREATE TABLE IF NOT EXISTS lab_classes (
+  tenant TEXT NOT NULL, room TEXT NOT NULL, title TEXT NOT NULL,
+  PRIMARY KEY (tenant, room)
 );
-
--- 소유자가 /admin 에서 바꾸는 값(src/content.ts 의 settings). value 는 JSON. 없으면 content.ts 의 기본값.
-CREATE TABLE IF NOT EXISTS settings (
-  key TEXT PRIMARY KEY,
-  value TEXT NOT NULL,
-  updated_at TEXT
+CREATE TABLE IF NOT EXISTS lab_members (
+  tenant TEXT NOT NULL, room TEXT NOT NULL, user_id TEXT NOT NULL, label TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('student','teacher')),
+  PRIMARY KEY (tenant, room, user_id),
+  FOREIGN KEY (tenant, room) REFERENCES lab_classes(tenant, room)
 );
-
--- _base 의 /admin 견본이 쓰는 문의 표. 새 템플릿은 자기 표로 바꾸거나 지운다(아직 배포 전일 때만).
-CREATE TABLE IF NOT EXISTS inquiry (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  code TEXT NOT NULL UNIQUE,
-  name TEXT NOT NULL,
-  contact TEXT NOT NULL,
-  message TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'new',
-  assignee TEXT NOT NULL DEFAULT '',
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+CREATE TABLE IF NOT EXISTS lab_progress (
+  tenant TEXT NOT NULL, room TEXT NOT NULL, student TEXT NOT NULL, version TEXT NOT NULL,
+  state TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (tenant, room, student),
+  FOREIGN KEY (tenant, room, student) REFERENCES lab_members(tenant, room, user_id)
 );
+CREATE TABLE IF NOT EXISTS lab_submissions (
+  id TEXT PRIMARY KEY, tenant TEXT NOT NULL, room TEXT NOT NULL, student TEXT NOT NULL,
+  version TEXT NOT NULL, results TEXT NOT NULL, submitted_at TEXT NOT NULL,
+  UNIQUE (tenant, room, student),
+  FOREIGN KEY (tenant, room, student) REFERENCES lab_members(tenant, room, user_id)
+);
+CREATE TABLE IF NOT EXISTS lab_comments (
+  submission TEXT NOT NULL REFERENCES lab_submissions(id), kind TEXT NOT NULL,
+  teacher TEXT NOT NULL, draft TEXT NOT NULL, published TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL, published_at TEXT,
+  PRIMARY KEY (submission, kind)
+);
+-- Only idempotency keys: no action payload, timestamp, placement history or grades.
+CREATE TABLE IF NOT EXISTS lab_receipts (
+  tenant TEXT NOT NULL, room TEXT NOT NULL, student TEXT NOT NULL, request TEXT NOT NULL,
+  PRIMARY KEY (tenant, room, student, request),
+  FOREIGN KEY (tenant, room, student) REFERENCES lab_progress(tenant, room, student)
+);
+CREATE TABLE IF NOT EXISTS lab_preview (enabled INTEGER PRIMARY KEY CHECK (enabled = 1));

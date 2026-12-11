@@ -1,1 +1,1 @@
-{ "data": { "tables": [] }, "secrets": ["ADMIN_TOKEN"] }
+{ "data": { "tables": ["lab_classes", "lab_members", "lab_submissions", "lab_comments", "lab_progress"] }, "secrets": [] }

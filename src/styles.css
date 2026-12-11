@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./lab.css";
 
 /*
   BAZE base tokens (base-2026-11-09). Every token is a CSS custom property declared once in

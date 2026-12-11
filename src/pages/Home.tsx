@@ -1,44 +1,60 @@
-// _base 첫 화면 견본: 소유자 설정(공지·영업시간)을 읽어 보여 주고, 문의를 서버에 저장한다. 새 템플릿은 통째로 바꾼다.
-import { useState, type FormEvent } from "react";
-import { content, settings } from "../content";
-import { api } from "../lib/api";
-import { usePublicSettings } from "../lib/data";
-import { describeSetting } from "../lib/settings";
+import { ArrowRight, ClipboardCheck, Layers3, LockKeyhole, Move, ScanLine } from "lucide-react";
+import { useState } from "react";
+import { Link, useNavigate } from "react-router";
+import { useLab } from "../App";
+import { HeroArt, PartArt } from "../lab/Art";
+import { request, useResource } from "../lab/client";
+import { kinds, names, type Workspace } from "../lab/types";
+import { Failure, Loading, StatusBadge, useAction } from "../lab/UI";
 
 export default function Home() {
-  const s = usePublicSettings(settings);
-  const [sent, setSent] = useState<{ code?: string; error?: string; busy?: boolean }>({});
-  async function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const form = e.currentTarget;
-    setSent({ busy: true });
-    try {
-      const r = await api<{ code: string }>("/api/inquiries", { method: "POST", body: JSON.stringify(Object.fromEntries(new FormData(form))) });
-      form.reset();
-      setSent({ code: r.code });
-    } catch (err) { setSent({ error: (err as Error).message }); }
-  }
-  return (
-    <main className="mx-auto grid max-w-xl gap-8 px-gutter py-12">
-      {s.notice && <p className="rounded-control bg-ground-2 px-4 py-2 text-step--1" role="note">{s.notice}</p>}
-      <header>
-        <h1 className="font-display text-step-4 font-semibold leading-heading tracking-heading">{content.title}</h1>
-        <p className="mt-2 text-ink-2">
-          {describeSetting(settings.hours, s.hours)} · {describeSetting(settings.closed, s.closed)} 휴무
-          {!s.open && " · 지금은 온라인 접수를 잠시 멈췄어요"}
-        </p>
-      </header>
-      {sent.code ? (
-        <p className="rounded-card border border-ok/30 bg-ok/10 p-5" role="status">문의를 보냈어요. 접수 번호 <b className="font-mono">{sent.code}</b></p>
-      ) : (
-        <form onSubmit={submit} className="grid gap-4">
-          <label className="grid gap-1.5"><span className="font-medium">이름</span><input name="name" required autoComplete="name" className="px-3" /></label>
-          <label className="grid gap-1.5"><span className="font-medium">연락처</span><input name="contact" required placeholder="010-0000-0000" className="px-3" /></label>
-          <label className="grid gap-1.5"><span className="font-medium">문의 내용</span><textarea name="message" required rows={4} className="px-3 py-2" /></label>
-          {sent.error && <p className="text-step--1 text-danger" role="alert">{sent.error}</p>}
-          <button disabled={sent.busy || !s.open} className="h-control rounded-control bg-accent font-medium text-on-accent hover:opacity-90 disabled:opacity-50">{sent.busy ? "보내는 중…" : "문의 보내기"}</button>
-        </form>
-      )}
-    </main>
-  );
+  const session = useLab();
+  const resource = useResource("home", () => request<Workspace>("/student/work"));
+  return <>
+    <section className="hero">
+      <div className="hero-copy"><p className="hero-eyebrow"><span/> {session.room} <span className="hero-divider"/> 가상실습</p>
+        <h1>임플란트<br className="hero-break"/> 부품 조립대</h1>
+        <p>두 가지 임플란트 유지형을 직접 조립하고,<br className="hero-break"/> 치관이 어떻게 고정되는지 비교해 보세요.</p>
+      </div><HeroArt/>
+    </section>
+    {session.demo && <p className="demo-note"><span>미리보기</span> 가상 학생 기록을 저장해요. 교수자 보기에서 피드백도 시험할 수 있어요.</p>}
+    {resource.error ? <Failure message={resource.error} retry={resource.retry}/> : resource.data ? <Assignments initial={resource.data}/> : <Loading/>}
+  </>;
+}
+
+function Assignments({ initial }: { initial: Workspace }) {
+  const [data, setData] = useState(initial);
+  const nav = useNavigate();
+  const action = useAction();
+  const complete = kinds.filter(k => data.state[k].state === "완료").length;
+  const ready = complete === kinds.length;
+  const submit = () => action.run("제출", async () => {
+    const next = await request<Workspace>("/student/submit", {});
+    setData(next);
+    if (next.submission) void nav(`/results/${next.submission.id}`);
+  }, setData);
+  return <>
+    <section className="stack">
+      <div className="section-head"><div><h2>조립 과제</h2><p>원하는 유지형부터 시작할 수 있어요.</p></div><div className="progress-label" aria-label={`${complete}개 완료, 총 2개`}><span className="pips" aria-hidden="true"><i data-on={complete > 0}/><i data-on={complete > 1}/></span><b>{complete} / 2</b> 완료</div></div>
+      <div className="cards">{kinds.map((kind, i) => {
+        const p = data.state[kind];
+        return <article className="task-card" key={kind}>
+          <div className={`task-art ${kind}`}><span className="task-index">모형 0{i + 1}</span><PartArt shape={kind === "screw" ? "screw" : "abutment"}/><span className="cross" aria-hidden="true">+</span></div>
+          <div className="task-copy"><div className="section-head"><h3>{names[kind]}</h3><StatusBadge state={p.state}/></div>
+            <p>{kind === "screw" ? "보철 고정 나사가 연결되는 구조를 조립해요." : "치관과 지대주가 만나는 구조를 조립해요."}</p>
+            <Link to={data.submission ? `/results/${data.submission.id}` : `/assemble/${kind}`} className="task-link">{data.submission ? "제출 결과 보기" : p.state === "미시작" ? "조립 시작" : p.state === "완료" ? "조립 결과 보기" : "이어서 조립"}<ArrowRight aria-hidden="true" size={17}/></Link>
+          </div>
+        </article>;
+      })}</div>
+    </section>
+    <section className="panel next-panel">
+      <div className="section-head"><div className="flow-title"><span className="square"><Layers3 size={23}/></span><div><h2>완성 비교와 제출</h2><p id="submit-help">{data.submission ? "제출했어요. 확정된 기록은 수정할 수 없어요." : ready ? "두 과제를 완료했어요. 비교는 선택이고, 제출하면 기록이 확정돼요." : "두 과제의 조립 확인을 모두 통과하면 비교하고 제출할 수 있어요."}</p></div></div></div>
+      {action.failure && <Failure {...action.failure}/>}
+      <div className="actions">
+        {ready ? <Link className="btn" to="/compare"><ScanLine size={18} aria-hidden="true"/>완성 비교</Link> : <button className="btn" disabled aria-describedby="submit-help"><LockKeyhole size={16} aria-hidden="true"/>완성 비교</button>}
+        {data.submission ? <Link className="btn primary" to={`/results/${data.submission.id}`}>제출 결과</Link> : <button className="btn primary" disabled={!ready} aria-disabled={!!action.busy} onClick={submit} aria-describedby="submit-help"><ClipboardCheck size={18} aria-hidden="true"/>{action.busy ? "제출 중…" : "제출"}</button>}
+      </div>
+    </section>
+    <p className="helper"><Move size={17} aria-hidden="true"/> 부품을 선택한 다음 슬롯을 선택하세요. 마우스로 끌어다 놓을 수도 있어요.</p>
+  </>;
 }
